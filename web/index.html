@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Talos Dashboard</title>
+<style>
+  :root {
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel-2: #1e222b;
+    --line: #2a2f3a;
+    --text: #e6e8ec;
+    --muted: #8b93a3;
+    --cpu: #5aa9ff;
+    --mem: #b48cff;
+    --disk: #ffb357;
+    --net-rx: #4fd1a5;
+    --net-tx: #ff7a8a;
+    --ok: #3fcf7f;
+    --bad: #ff5c5c;
+    --warn: #ffb357;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  header {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 16px;
+    padding: 20px 28px 8px; flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; }
+  .totals { display: flex; gap: 12px; flex-wrap: wrap; padding: 8px 28px 4px; }
+  .total {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 10px;
+    padding: 10px 14px; min-width: 150px;
+  }
+  .total .k { color: var(--muted); font-size: 12px; }
+  .total .v { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  main {
+    display: grid; gap: 16px; padding: 16px 28px 32px;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+  }
+  .node {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px;
+    padding: 16px 18px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .node-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+  .node-name { font-size: 16px; font-weight: 600; }
+  .meta { color: var(--muted); font-size: 12px; }
+  .badges { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; }
+  .badge {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--line); color: var(--muted); white-space: nowrap;
+  }
+  .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .badge.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+  .meters { display: grid; gap: 10px; }
+  .meter-top { display: flex; justify-content: space-between; font-size: 12px; }
+  .meter-top .label { color: var(--muted); }
+  .meter-top .val { font-variant-numeric: tabular-nums; }
+  .bar { height: 8px; background: var(--panel-2); border-radius: 999px; overflow: hidden; margin-top: 4px; }
+  .bar > span { display: block; height: 100%; border-radius: 999px; transition: width .4s ease; }
+  .charts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .chart { background: var(--panel-2); border-radius: 8px; padding: 8px 10px 6px; }
+  .chart .ct { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+  .chart canvas { width: 100%; height: 70px; display: block; margin-top: 4px; }
+  .legend i { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin: 0 3px 0 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 500; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  td .ns { color: var(--muted); }
+  .err { color: var(--bad); font-size: 12px; }
+  footer { color: var(--muted); font-size: 12px; padding: 0 28px 24px; }
+  @media (max-width: 520px) {
+    main { grid-template-columns: 1fr; padding: 12px; }
+    header, .totals, footer { padding-left: 12px; padding-right: 12px; }
+    .charts { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Talos Cluster</h1>
+  <div class="sub" id="updated">Lade …</div>
+</header>
+<div class="totals" id="totals"></div>
+<main id="nodes"></main>
+<footer>Werte aus der Kubelet-Summary-API, Aktualisierung alle 15 s. Verlauf der letzten Stunde, solange der Dashboard-Pod läuft.</footer>
+
+<script>
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+function bytes(n, digits = 1) {
+  if (!n) return "0 B";
+  const u = ["B", "KiB", "MiB", "GiB", "TiB"];
+  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1);
+  return (n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : digits) + " " + u[i];
+}
+const rate = n => bytes(n) + "/s";
+const pct = n => (n || 0).toFixed(1) + " %";
+
+function uptime(start) {
+  if (!start || start.startsWith("0001")) return "–";
+  let s = Math.max(0, (Date.now() - new Date(start).getTime()) / 1000);
+  const d = Math.floor(s / 86400); s -= d * 86400;
+  const h = Math.floor(s / 3600); s -= h * 3600;
+  const m = Math.floor(s / 60);
+  return (d ? d + " d " : "") + h + " h " + m + " min";
+}
+
+function meter(label, value, percent, color) {
+  const p = Math.max(0, Math.min(100, percent || 0));
+  const c = p >= 90 ? css("--bad") : p >= 75 ? css("--warn") : color;
+  return `<div>
+    <div class="meter-top"><span class="label">${label}</span><span class="val">${value}</span></div>
+    <div class="bar"><span style="width:${p}%;background:${c}"></span></div>
+  </div>`;
+}
+
+function drawSeries(canvas, series, max) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight;
+  canvas.width = w * dpr; canvas.height = h * dpr;
+  const g = canvas.getContext("2d");
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = css("--line"); g.lineWidth = 1;
+  for (const y of [0.25, 0.5, 0.75]) {
+    g.beginPath(); g.moveTo(0, Math.round(h * y) + 0.5); g.lineTo(w, Math.round(h * y) + 0.5); g.stroke();
+  }
+  for (const s of series) {
+    const pts = s.values;
+    if (pts.length < 2) continue;
+    const step = w / (pts.length - 1);
+    g.beginPath();
+    pts.forEach((v, i) => {
+      const x = i * step, y = h - 2 - (Math.min(v, max) / max) * (h - 4);
+      i ? g.lineTo(x, y) : g.moveTo(x, y);
+    });
+    g.strokeStyle = s.color; g.lineWidth = 1.6; g.lineJoin = "round"; g.stroke();
+    if (s.fill) {
+      g.lineTo(w, h); g.lineTo(0, h); g.closePath();
+      g.globalAlpha = 0.12; g.fillStyle = s.color; g.fill(); g.globalAlpha = 1;
+    }
+  }
+}
+
+function nodeCard(n) {
+  const el = document.createElement("section");
+  el.className = "node";
+  el.dataset.name = n.name;
+  const pods = (n.topPods || []).map(p => `<tr>
+      <td>${esc(p.name)}<br><span class="ns">${esc(p.namespace)}</span></td>
+      <td class="num">${(p.cpuCores * 1000).toFixed(0)} m</td>
+      <td class="num">${bytes(p.memBytes)}</td></tr>`).join("");
+  el.innerHTML = `
+    <div class="node-head">
+      <div>
+        <div class="node-name">${esc(n.name)}</div>
+        <div class="meta">${esc(n.ip)} · ${esc(n.osImage)} · Kernel ${esc(n.kernel || "–")}</div>
+        <div class="meta">Kubelet ${esc(n.kubelet || "–")} · Uptime ${uptime(n.startTime)}</div>
+      </div>
+      <div class="badges">
+        <span class="badge ${n.ready ? "ok" : "bad"}">${n.ready ? "Ready" : "NotReady"}</span>
+        <span class="badge">${esc(n.role)}</span>
+        <span class="badge">${n.podCount} Pods</span>
+      </div>
+    </div>
+    ${n.error ? `<div class="err">${esc(n.error)}</div>` : ""}
+    <div class="meters">
+      ${meter("CPU", `${n.cpuUsedCores.toFixed(2)} / ${n.cpuCores} Kerne · ${pct(n.cpuPercent)}`, n.cpuPercent, css("--cpu"))}
+      ${meter("RAM", `${bytes(n.memUsed)} / ${bytes(n.memTotal)} · ${pct(n.memPercent)}`, n.memPercent, css("--mem"))}
+      ${meter("Disk (EPHEMERAL)", `${bytes(n.diskUsed)} / ${bytes(n.diskTotal)} · ${pct(n.diskPercent)}`, n.diskPercent, css("--disk"))}
+    </div>
+    <div class="charts">
+      <div class="chart">
+        <div class="ct"><span>CPU / RAM (1 h)</span>
+          <span class="legend"><i style="background:var(--cpu)"></i>CPU<i style="background:var(--mem)"></i>RAM</span></div>
+        <canvas class="c-load"></canvas>
+      </div>
+      <div class="chart">
+        <div class="ct"><span>Netzwerk</span>
+          <span class="legend"><i style="background:var(--net-rx)"></i>${rate(n.rxRate)}<i style="background:var(--net-tx)"></i>${rate(n.txRate)}</span></div>
+        <canvas class="c-net"></canvas>
+      </div>
+    </div>
+    <table>
+      <thead><tr><th>Top-Pods nach CPU</th><th class="num">CPU</th><th class="num">RAM</th></tr></thead>
+      <tbody>${pods || `<tr><td colspan="3" class="ns">keine Daten</td></tr>`}</tbody>
+    </table>`;
+  return el;
+}
+
+function render(data) {
+  const nodes = data.nodes || [];
+  const cores = nodes.reduce((a, n) => a + n.cpuCores, 0);
+  const used = nodes.reduce((a, n) => a + n.cpuUsedCores, 0);
+  const memT = nodes.reduce((a, n) => a + n.memTotal, 0);
+  const memU = nodes.reduce((a, n) => a + n.memUsed, 0);
+  const diskT = nodes.reduce((a, n) => a + n.diskTotal, 0);
+  const diskU = nodes.reduce((a, n) => a + n.diskUsed, 0);
+  const pods = nodes.reduce((a, n) => a + n.podCount, 0);
+  const ready = nodes.filter(n => n.ready).length;
+
+  $("#totals").innerHTML = [
+    ["Nodes", `${ready} / ${nodes.length} Ready`],
+    ["CPU", `${used.toFixed(2)} / ${cores} Kerne`],
+    ["RAM", `${bytes(memU)} / ${bytes(memT)}`],
+    ["Disk", `${bytes(diskU)} / ${bytes(diskT)}`],
+    ["Pods", pods],
+  ].map(([k, v]) => `<div class="total"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+
+  const t = data.updatedAt ? new Date(data.updatedAt) : null;
+  $("#updated").textContent = data.error
+    ? "Fehler: " + data.error
+    : t && t.getFullYear() > 1 ? "Stand " + t.toLocaleTimeString("de-DE") : "Warte auf erste Messung …";
+
+  const main = $("#nodes");
+  main.replaceChildren(...nodes.map(nodeCard));
+  for (const n of nodes) {
+    const el = main.querySelector(`[data-name="${CSS.escape(n.name)}"]`);
+    const h = n.history || [];
+    drawSeries($(".c-load", el), [
+      { values: h.map(s => s.cpu), color: css("--cpu"), fill: true },
+      { values: h.map(s => s.mem), color: css("--mem") },
+    ], 100);
+    const netMax = Math.max(1024, ...h.map(s => Math.max(s.rx, s.tx)));
+    drawSeries($(".c-net", el), [
+      { values: h.map(s => s.rx), color: css("--net-rx"), fill: true },
+      { values: h.map(s => s.tx), color: css("--net-tx") },
+    ], netMax * 1.1);
+  }
+}
+
+let last = null;
+async function refresh() {
+  try {
+    const r = await fetch("api/stats", { cache: "no-store" });
+    if (!r.ok) throw new Error(r.status + " " + r.statusText);
+    last = await r.json();
+    render(last);
+  } catch (e) {
+    $("#updated").textContent = "Keine Verbindung zum Dashboard: " + e.message;
+  }
+}
+window.addEventListener("resize", () => last && render(last));
+refresh();
+setInterval(refresh, 15000);
+</script>
+</body>
+</html>
