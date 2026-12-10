@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: talos-dashboard
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: talos-dashboard
+  template:
+    metadata:
+      labels:
+        app: talos-dashboard
+    spec:
+      serviceAccountName: talos-dashboard
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: talos-dashboard
+          image: ghcr.io/ohhnice/talos-dashboard
+          ports:
+            - name: http
+              containerPort: 8080
+          env:
+            - name: INTERVAL
+              value: 15s
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
