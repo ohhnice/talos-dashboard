@@ -229,6 +229,8 @@ func fillFromSummary(ns *nodeStat, s *summary) {
 var virtualIfacePrefixes = []string{
 	"lo", "veth", "cni", "flannel", "kube-", "cali", "cilium", "lxc",
 	"docker", "br-", "virbr", "tunl", "vxlan", "dummy", "nodelocaldns",
+	// Tunnel- und Hilfsschnittstellen, die der Kernel von sich aus anlegt
+	"sit", "ip6tnl", "ip_vti", "ip6_vti", "ip6gre", "gre", "erspan", "teql",
 }
 
 func isVirtualIface(name string) bool {
@@ -245,7 +247,8 @@ func isVirtualIface(name string) bool {
 // stehen dort Nullen.
 func networkTotals(s *summary) (rx, tx uint64, names []string) {
 	for _, i := range s.Node.Network.Interfaces {
-		if isVirtualIface(i.Name) {
+		// Leere Schnittstellen (z. B. bond0 ohne Ports) nicht anzeigen.
+		if isVirtualIface(i.Name) || i.RxBytes+i.TxBytes == 0 {
 			continue
 		}
 		rx += i.RxBytes

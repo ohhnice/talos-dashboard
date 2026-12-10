@@ -27,7 +27,9 @@ func testSummary(rx uint64) string {
   "network":{"interfaces":[
     {"name":"enp86s0","rxBytes":` + itoa(rx) + `,"txBytes":1000},
     {"name":"flannel.1","rxBytes":999999999,"txBytes":999999999},
-    {"name":"veth1234","rxBytes":999999999,"txBytes":999999999}]},
+    {"name":"veth1234","rxBytes":999999999,"txBytes":999999999},
+    {"name":"bond0","rxBytes":0,"txBytes":0},
+    {"name":"sit0","rxBytes":0,"txBytes":0}]},
   "fs":{"capacityBytes":100000000000,"usedBytes":25000000000},
   "runtime":{"imageFs":{"capacityBytes":100000000000,"usedBytes":5000000000}}},
  "pods":[
