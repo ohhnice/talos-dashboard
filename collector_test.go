@@ -24,7 +24,10 @@ func testSummary(rx uint64) string {
 	return `{"node":{"startTime":"2026-12-08T10:00:00Z",
   "cpu":{"usageNanoCores":2000000000},
   "memory":{"workingSetBytes":8589934592},
-  "network":{"rxBytes":` + itoa(rx) + `,"txBytes":1000},
+  "network":{"interfaces":[
+    {"name":"enp86s0","rxBytes":` + itoa(rx) + `,"txBytes":1000},
+    {"name":"flannel.1","rxBytes":999999999,"txBytes":999999999},
+    {"name":"veth1234","rxBytes":999999999,"txBytes":999999999}]},
   "fs":{"capacityBytes":100000000000,"usedBytes":25000000000},
   "runtime":{"imageFs":{"capacityBytes":100000000000,"usedBytes":5000000000}}},
  "pods":[
@@ -87,6 +90,9 @@ func TestCollect(t *testing.T) {
 	}
 	if cp.RxRate <= 0 {
 		t.Errorf("RxRate = %v, erwartet > 0", cp.RxRate)
+	}
+	if len(cp.Interfaces) != 1 || cp.Interfaces[0] != "enp86s0" {
+		t.Errorf("Interfaces = %v, erwartet [enp86s0]", cp.Interfaces)
 	}
 	if len(cp.History) != 2 {
 		t.Errorf("History = %d, erwartet 2", len(cp.History))

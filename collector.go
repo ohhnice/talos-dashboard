@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 )
@@ -48,6 +49,7 @@ type nodeStat struct {
 	ImageFsUsed    uint64    `json:"imageFsUsed"`
 	RxRate         float64   `json:"rxRate"`
 	TxRate         float64   `json:"txRate"`
+	Interfaces     []string  `json:"interfaces"`
 	PodCount       int       `json:"podCount"`
 	TopPods        []podStat `json:"topPods"`
 	History        []sample  `json:"history"`
@@ -204,7 +206,7 @@ func fillFromSummary(ns *nodeStat, s *summary) {
 	}
 	ns.ImageFsTotal = s.Node.Runtime.ImageFs.CapacityBytes
 	ns.ImageFsUsed = s.Node.Runtime.ImageFs.UsedBytes
-	ns.rx, ns.tx = s.Node.Network.RxBytes, s.Node.Network.TxBytes
+	ns.rx, ns.tx, ns.Interfaces = networkTotals(s)
 
 	ns.PodCount = len(s.Pods)
 	pods := make([]podStat, 0, len(s.Pods))
@@ -221,4 +223,38 @@ func fillFromSummary(ns *nodeStat, s *summary) {
 		pods = pods[:8]
 	}
 	ns.TopPods = pods
+}
+
+// Präfixe virtueller Schnittstellen, die nicht in den Node-Durchsatz zählen.
+var virtualIfacePrefixes = []string{
+	"lo", "veth", "cni", "flannel", "kube-", "cali", "cilium", "lxc",
+	"docker", "br-", "virbr", "tunl", "vxlan", "dummy", "nodelocaldns",
+}
+
+func isVirtualIface(name string) bool {
+	for _, p := range virtualIfacePrefixes {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// networkTotals summiert Rx/Tx der physischen Schnittstellen. Kubelet meldet
+// oben nur die Schnittstelle "eth0"; heißt die Karte anders (z. B. enp86s0),
+// stehen dort Nullen.
+func networkTotals(s *summary) (rx, tx uint64, names []string) {
+	for _, i := range s.Node.Network.Interfaces {
+		if isVirtualIface(i.Name) {
+			continue
+		}
+		rx += i.RxBytes
+		tx += i.TxBytes
+		names = append(names, i.Name)
+	}
+	if len(names) == 0 && s.Node.Network.Name != "" {
+		return s.Node.Network.RxBytes, s.Node.Network.TxBytes, []string{s.Node.Network.Name}
+	}
+	sort.Strings(names)
+	return rx, tx, names
 }

@@ -185,7 +185,7 @@ function nodeCard(n) {
         <canvas class="c-load"></canvas>
       </div>
       <div class="chart">
-        <div class="ct"><span>Netzwerk</span>
+        <div class="ct"><span>Netzwerk${n.interfaces && n.interfaces.length ? " (" + esc(n.interfaces.join(", ")) + ")" : ""}</span>
           <span class="legend"><i style="background:var(--net-rx)"></i>${rate(n.rxRate)}<i style="background:var(--net-tx)"></i>${rate(n.txRate)}</span></div>
         <canvas class="c-net"></canvas>
       </div>
