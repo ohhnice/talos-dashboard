@@ -20,12 +20,12 @@ Die Werte kommen aus der Kubelet-Summary-API (`/api/v1/nodes/<node>/proxy/stats/
 | `INTERVAL` | `15s` | Abfrageintervall |
 | `KUBE_API`, `KUBE_TOKEN`, `KUBE_INSECURE` | – | nur für lokale Tests außerhalb des Clusters |
 
-Im Cluster braucht der ServiceAccount `get`/`list` auf `nodes` und `get` auf `nodes/proxy`. Beispiel-Manifeste für ServiceAccount, RBAC und Deployment: siehe Abschnitt unten.
+Im Cluster braucht der ServiceAccount `get`/`list` auf `nodes` und `get` auf `nodes/proxy`.
 
 ## Release
 
 - Push auf `main` baut `ghcr.io/ohhnice/talos-dashboard:main` und `:sha-<kurz>`.
-- Ein Tag `v0.2.0` baut zusätzlich `:0.2.0`. Diese Version danach im Deployment eintragen.
+- Ein Tag `v0.2.0` baut zusätzlich `:0.2.0`. Diese Version danach in `deploy/kustomization.yaml` eintragen.
 
 ## Lokal testen
 
@@ -34,20 +34,21 @@ go test ./...
 KUBE_API=https://<api-server>:6443 KUBE_TOKEN=$(kubectl create token talos-dashboard -n talos-dashboard) KUBE_INSECURE=true go run .
 ```
 
-## Kubernetes-Beispiel
+## Kubernetes
+
+Die Manifeste liegen in `deploy/` (Kustomize): ServiceAccount, ClusterRole und Binding (nur `get/list nodes`, `get nodes/proxy`), Deployment und Service im Namespace `talos-dashboard`. Ingress und Namespace-Einstellungen gehören in das einbindende GitOps-Repo.
+
+Beispiel für eine Argo-CD-Application:
 
 ```yaml
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRole
-metadata:
-  name: talos-dashboard
-rules:
-  - apiGroups: [""]
-    resources: ["nodes"]
-    verbs: ["get", "list"]
-  - apiGroups: [""]
-    resources: ["nodes/proxy"]
-    verbs: ["get"]
+spec:
+  source:
+    repoURL: https://github.com/ohhnice/talos-dashboard.git
+    targetRevision: main
+    path: deploy
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: talos-dashboard
 ```
 
-Dazu ein ServiceAccount mit ClusterRoleBinding und ein Deployment mit `image: ghcr.io/ohhnice/talos-dashboard:<version>`, Port `8080`.
+Neue Version: Image-Tag in `deploy/kustomization.yaml` (`images[0].newTag`) anpassen.

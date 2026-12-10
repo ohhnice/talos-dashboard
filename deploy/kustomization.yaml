@@ -1,0 +1,13 @@
+# Allgemeine Manifeste für talos-dashboard.
+# Umgebungsspezifisches (Namespace-Labels, Ingress, Domain) gehört in das
+# einbindende GitOps-Repo, nicht hierher.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: talos-dashboard
+resources:
+  - rbac.yaml
+  - deployment.yaml
+  - service.yaml
+images:
+  - name: ghcr.io/ohhnice/talos-dashboard
+    newTag: sha-675f6db
