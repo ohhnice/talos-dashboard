@@ -128,6 +128,12 @@ type fsStats struct {
 	AvailableBytes uint64 `json:"availableBytes"`
 }
 
+type ifaceRaw struct {
+	Name    string `json:"name"`
+	RxBytes uint64 `json:"rxBytes"`
+	TxBytes uint64 `json:"txBytes"`
+}
+
 type summary struct {
 	Node struct {
 		StartTime time.Time `json:"startTime"`
@@ -139,8 +145,10 @@ type summary struct {
 			AvailableBytes  uint64 `json:"availableBytes"`
 		} `json:"memory"`
 		Network struct {
-			RxBytes uint64 `json:"rxBytes"`
-			TxBytes uint64 `json:"txBytes"`
+			Name       string     `json:"name"`
+			RxBytes    uint64     `json:"rxBytes"`
+			TxBytes    uint64     `json:"txBytes"`
+			Interfaces []ifaceRaw `json:"interfaces"`
 		} `json:"network"`
 		Fs      fsStats `json:"fs"`
 		Runtime struct {

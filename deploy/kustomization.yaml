@@ -10,4 +10,4 @@ resources:
   - service.yaml
 images:
   - name: ghcr.io/ohhnice/talos-dashboard
-    newTag: sha-675f6db
+    newTag: 0.1.1
